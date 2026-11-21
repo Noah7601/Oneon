@@ -54,6 +54,15 @@ for running in "odrop.app/Contents/MacOS/Filee" "Oneon.app/Contents/MacOS/Filee"
   if pgrep -f "$running" >/dev/null 2>&1; then pkill -9 -f "$running" 2>/dev/null || true; fi
 done
 sleep 1
+# Who signed the app being replaced ("adhoc" when ad-hoc or missing): the Accessibility entry only carries over when
+# the new app is signed by the same certificate.
+signer() { codesign -d -r- "$1" 2>&1 | grep -o 'certificate leaf = H"[0-9a-f]*"' || echo adhoc; }
+old_signer="adhoc"
+for folder in /Applications "$HOME/Applications"; do
+  for old in Oneon theOdrop TheoDrop; do
+    if [ -d "$folder/$old.app" ]; then old_signer="$(signer "$folder/$old.app")"; break 2; fi
+  done
+done
 for folder in /Applications "$HOME/Applications"; do
   for old in Oneon theOdrop TheoDrop; do
     if [ -d "$folder/$old.app" ]; then
@@ -66,10 +75,11 @@ hdiutil attach -nobrowse -quiet -mountpoint "$work/mnt" "$work/$name"
 ditto "$work/mnt/Oneon.app" "$app"
 hdiutil detach -quiet "$work/mnt"
 
-# An ad-hoc signed build is a new identity to macOS, so the old Accessibility entry no longer applies and has to go.
-# A build signed with Oneon's own certificate stays the same app: its permission carries over and is left alone.
+# The old Accessibility entry only fits an app signed by the same certificate. Otherwise (ad-hoc builds, or the first
+# update from an ad-hoc build to a signed one) it stays switched on but no longer works, so it has to go.
 adhoc=0
-if codesign -dv "$app" 2>&1 | grep -q "Signature=adhoc"; then
+new_signer="$(signer "$app")"
+if [ "$new_signer" = "adhoc" ] || [ "$new_signer" != "$old_signer" ]; then
   adhoc=1
   tccutil reset Accessibility com.theo.drop >/dev/null 2>&1 || true
 fi
