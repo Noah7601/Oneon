@@ -154,6 +154,8 @@ internal static class Program
     public static AppBuilder BuildAvaloniaApp() =>
         AppBuilder.Configure<App>()
             .UsePlatformDetect()
+            // Menu bar app on macOS: Avalonia would otherwise put an icon in the Dock (Info.plist LSUIElement agrees).
+            .With(new MacOSPlatformOptions { ShowInDock = false })
             .ConfigureFonts(fonts => fonts.AddFontCollection(new FileeFontCollection()))
 #if DEBUG
             .WithDeveloperTools()

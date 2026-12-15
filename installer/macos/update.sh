@@ -44,9 +44,25 @@ if [ -z "$expected" ] || [ "$expected" != "$actual" ]; then
 fi
 
 say "Installing Oneon ${version}… / 설치 중…"
-pkill -f "odrop.app/Contents/MacOS/Filee" 2>/dev/null || true
-pkill -f "Oneon.app/Contents/MacOS/Filee" 2>/dev/null || true
+# Oneon keeps running in the menu bar when asked to quit by a signal, so a running copy that is still there after a
+# moment is stopped for good: an old build left running beside the new one would keep writing its own data folder.
+for running in "odrop.app/Contents/MacOS/Filee" "Oneon.app/Contents/MacOS/Filee"; do
+  pkill -f "$running" 2>/dev/null || true
+done
+sleep 2
+for running in "odrop.app/Contents/MacOS/Filee" "Oneon.app/Contents/MacOS/Filee"; do
+  if pgrep -f "$running" >/dev/null 2>&1; then pkill -9 -f "$running" 2>/dev/null || true; fi
+done
 sleep 1
+# Who signed the app being replaced ("adhoc" when ad-hoc or missing): the Accessibility entry only carries over when
+# the new app is signed by the same certificate.
+signer() { codesign -d -r- "$1" 2>&1 | grep -o 'certificate leaf = H"[0-9a-f]*"' || echo adhoc; }
+old_signer="adhoc"
+for folder in /Applications "$HOME/Applications"; do
+  for old in Oneon theOdrop TheoDrop; do
+    if [ -d "$folder/$old.app" ]; then old_signer="$(signer "$folder/$old.app")"; break 2; fi
+  done
+done
 for folder in /Applications "$HOME/Applications"; do
   for old in Oneon theOdrop TheoDrop; do
     if [ -d "$folder/$old.app" ]; then
@@ -59,11 +75,18 @@ hdiutil attach -nobrowse -quiet -mountpoint "$work/mnt" "$work/$name"
 ditto "$work/mnt/Oneon.app" "$app"
 hdiutil detach -quiet "$work/mnt"
 
-# The new build has a new signature, so the old Accessibility entry no longer applies to it.
-tccutil reset Accessibility com.theo.drop >/dev/null 2>&1 || true
+# The old Accessibility entry only fits an app signed by the same certificate. Otherwise (ad-hoc builds, or the first
+# update from an ad-hoc build to a signed one) it stays switched on but no longer works, so it has to go.
+adhoc=0
+new_signer="$(signer "$app")"
+if [ "$new_signer" = "adhoc" ] || [ "$new_signer" != "$old_signer" ]; then
+  adhoc=1
+  tccutil reset Accessibility com.theo.drop >/dev/null 2>&1 || true
+fi
 open "$app"
 
 say "Done: Oneon $(defaults read "$app/Contents/Info.plist" CFBundleShortVersionString) / 완료"
+if [ "$adhoc" = 0 ]; then exit 0; fi
 echo "Allow Oneon again: System Settings > Privacy & Security > Accessibility (Device control & data access) > +"
 echo "Oneon을 다시 허용해 주세요: 시스템 설정 > 개인정보 보호 및 보안 > 손쉬운 사용(기기 제어 및 데이터 접근) > +"
 open "x-apple.systempreferences:com.apple.preference.security?Privacy_Accessibility" 2>/dev/null || true
